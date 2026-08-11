@@ -130,6 +130,7 @@ cd buildspeak
 pnpm install
 cp .env.example .env
 # Fill in OPENAI_API_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL
+# Optional: OPENAI_FALLBACK_1_* / OPENAI_FALLBACK_2_* for backup endpoints
 # Optional: POSTHOG_API_KEY / POSTHOG_HOST + NEXT_PUBLIC_POSTHOG_KEY / HOST
 
 # Pull today's feeds and process them
@@ -149,8 +150,10 @@ To put it online:
 3. Add the same env vars (no `OPENAI_*` needed on Vercel because the pipeline
    runs in Actions, not on Vercel; `NEXT_PUBLIC_POSTHOG_*` go on Vercel).
 4. Add `OPENAI_*` and `POSTHOG_*` as **GitHub repository secrets**, then enable
-   the daily-digest workflow. It commits to `main` after each run; Vercel
-   auto-deploys.
+   the daily-digest workflow. Optional fallback secrets use
+   `OPENAI_FALLBACK_1_API_BASE_URL`, `OPENAI_FALLBACK_1_API_KEY`, and
+   `OPENAI_FALLBACK_1_MODEL` (and the same `OPENAI_FALLBACK_2_*` pattern). It
+   commits to `main` after each run; Vercel auto-deploys.
 
 ---
 
@@ -217,6 +220,9 @@ see the effect.
 For different model choices: change `OPENAI_MODEL` (any chat-completions
 compatible model works). Production currently runs against an OpenAI-compatible
 proxy at `api.ryderlab.work`, but `api.openai.com/v1` works the same way.
+If that proxy returns upstream auth or availability errors, configure
+`OPENAI_FALLBACK_1_*` GitHub secrets with another working Chat Completions
+provider so the daily job can continue.
 
 ---
 

@@ -115,6 +115,7 @@ cd buildspeak
 pnpm install
 cp .env.example .env
 # 填入 OPENAI_API_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL
+# 可选：OPENAI_FALLBACK_1_* / OPENAI_FALLBACK_2_* 作为备用端点
 # 可选：POSTHOG_API_KEY / POSTHOG_HOST + NEXT_PUBLIC_POSTHOG_KEY / HOST
 
 # 拉今日 feed 并处理
@@ -134,7 +135,10 @@ pnpm build
 3. 填同一组环境变量到 Vercel（`OPENAI_*` 不需要在 Vercel 上，因为 pipeline 在
    Actions 里跑；`NEXT_PUBLIC_POSTHOG_*` 才需要在 Vercel 上）。
 4. 把 `OPENAI_*` 和 `POSTHOG_*` 加为 **GitHub repository secrets**，启用
-   daily-digest workflow。它每次跑完会 commit 到 `main`，触发 Vercel 自动部署。
+   daily-digest workflow。备用端点 secret 可用
+   `OPENAI_FALLBACK_1_API_BASE_URL`、`OPENAI_FALLBACK_1_API_KEY`、
+   `OPENAI_FALLBACK_1_MODEL`（第二组同理用 `OPENAI_FALLBACK_2_*`）。它每次
+   跑完会 commit 到 `main`，触发 Vercel 自动部署。
 
 ---
 
@@ -197,6 +201,9 @@ System prompt 在 `packages/pipeline/src/translate.ts`。默认行为：人名 /
 换模型只需改 `OPENAI_MODEL`（任何兼容 chat completions 的模型都行）。生产现在
 跑在一个 OpenAI 兼容代理 `api.ryderlab.work` 上，但官方 `api.openai.com/v1`
 完全等价。
+如果这个代理返回上游认证或可用性错误，可以在 GitHub secrets 里配置
+`OPENAI_FALLBACK_1_*` 指向另一组可用的 Chat Completions provider，让每日任务
+继续跑。
 
 ---
 
