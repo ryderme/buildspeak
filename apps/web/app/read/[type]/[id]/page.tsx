@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { loadArticle, listArticleIds, pickWordsFor } from "@/lib/content";
+import { loadArticle, listArticleIds, pickWordsFor, toReaderArticle } from "@/lib/content";
 import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { ArticleReader } from "@/components/reader/article-reader";
 
@@ -22,13 +22,14 @@ export default async function ReadPage({
   const { id } = await params;
   const article = loadArticle(id);
   if (!article) notFound();
-  // Only ship the words this article references — words.json is global and grows over time.
+  // Only ship the words this article references and strip pre-computed tokens.
   const words = pickWordsFor([article]);
+  const readerArticle = toReaderArticle(article);
 
   return (
     <>
       <SiteHeader />
-      <ArticleReader article={article} words={words} />
+      <ArticleReader article={readerArticle} words={words} />
       <SiteFooter />
     </>
   );
