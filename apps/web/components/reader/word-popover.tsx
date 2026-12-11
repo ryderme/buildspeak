@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { WordEntry, VocabEntry } from "@buildspeak/types";
+import type { VocabEntry } from "@buildspeak/types";
+import type { WordLookup } from "@/lib/content";
 import { useVocab } from "@/lib/vocab-store";
 import { track } from "@/lib/analytics";
 
@@ -24,7 +25,7 @@ export function WordPopover({
 }: {
   payload: PopoverPayload;
   onClose: () => void;
-  wordEntry: WordEntry | undefined;
+  wordEntry: WordLookup | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const has = useVocab((s) => s.has(payload.key));

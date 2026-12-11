@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { Article, Paragraph, Sentence, Token, WordEntry } from "@buildspeak/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Token } from "@buildspeak/types";
+import type { ReaderArticle, ReaderParagraph, ReaderSentence, WordLookup } from "@/lib/content";
+import { tokenizeSentence } from "@/lib/tokenize";
 import { useVocab } from "@/lib/vocab-store";
 import { track, register, unregister } from "@/lib/analytics";
 import { WordPopover, type PopoverPayload } from "./word-popover";
 
 type LangMode = "both" | "en" | "zh";
 
-const TYPE_LABEL: Record<Article["type"], string> = {
+const TYPE_LABEL: Record<ReaderArticle["type"], string> = {
   podcast: "播客",
   blog: "博客",
   tweet: "X · 动态",
 };
-const TYPE_ICON: Record<Article["type"], string> = {
+const TYPE_ICON: Record<ReaderArticle["type"], string> = {
   podcast: "🎙",
   blog: "📰",
   tweet: "🐦",
@@ -23,16 +25,16 @@ export function ArticleReader({
   article,
   words,
 }: {
-  article: Article;
-  words: Record<string, WordEntry>;
+  article: ReaderArticle;
+  words: Record<string, WordLookup>;
 }) {
   const [lang, setLang] = useState<LangMode>("both");
   const [popover, setPopover] = useState<PopoverPayload | null>(null);
   const [playingSentenceId, setPlayingSentenceId] = useState<string | null>(null);
   const [isPlayingArticle, setIsPlayingArticle] = useState(false);
 
-  const allSentencesRef = useRef<Sentence[]>([]);
-  const playQueueRef = useRef<{ sentences: Sentence[]; index: number } | null>(null);
+  const allSentencesRef = useRef<ReaderSentence[]>([]);
+  const playQueueRef = useRef<{ sentences: ReaderSentence[]; index: number } | null>(null);
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
@@ -101,7 +103,7 @@ export function ArticleReader({
     speakNext();
   };
 
-  const speakSentences = (sentences: Sentence[], startIndex = 0, kind: "article" | "paragraph" = "article") => {
+  const speakSentences = (sentences: ReaderSentence[], startIndex = 0, kind: "article" | "paragraph" = "article") => {
     if (typeof window === "undefined" || !window.speechSynthesis) {
       alert("当前浏览器不支持朗读功能");
       return;
@@ -206,7 +208,6 @@ export function ArticleReader({
             key={p.id}
             paragraph={p}
             article={article}
-            words={words}
             onlyAttr={onlyAttr}
             playingSentenceId={playingSentenceId}
             onWordClick={setPopover}
@@ -242,15 +243,13 @@ export function ArticleReader({
 function ParagraphBlock({
   paragraph,
   article,
-  words,
   onlyAttr,
   playingSentenceId,
   onWordClick,
   onPlayParagraph,
 }: {
-  paragraph: Paragraph;
-  article: Article;
-  words: Record<string, WordEntry>;
+  paragraph: ReaderParagraph;
+  article: ReaderArticle;
   onlyAttr: "en" | "zh" | null;
   playingSentenceId: string | null;
   onWordClick: (p: PopoverPayload) => void;
@@ -282,7 +281,6 @@ function ParagraphBlock({
             key={s.id}
             sentence={s}
             article={article}
-            words={words}
             playing={playingSentenceId === s.id}
             onWordClick={onWordClick}
           />
@@ -322,25 +320,23 @@ function ParagraphBlock({
 function SentenceMark({
   sentence,
   article,
-  words,
   playing,
   onWordClick,
 }: {
-  sentence: Sentence;
-  article: Article;
-  words: Record<string, WordEntry>;
+  sentence: ReaderSentence;
+  article: ReaderArticle;
   playing: boolean;
   onWordClick: (p: PopoverPayload) => void;
 }) {
+  const tokens = useMemo(() => tokenizeSentence(sentence.text), [sentence.text]);
   return (
     <span className="sentence-mark" data-playing={playing ? "true" : "false"} data-sid={sentence.id}>
-      {sentence.tokens.map((t, i) => (
+      {tokens.map((t, i) => (
         <TokenSpan
           key={i}
           token={t}
           sentence={sentence}
           article={article}
-          words={words}
           onWordClick={onWordClick}
         />
       ))}{" "}
@@ -355,9 +351,8 @@ function TokenSpan({
   onWordClick,
 }: {
   token: Token;
-  sentence: Sentence;
-  article: Article;
-  words: Record<string, WordEntry>;
+  sentence: ReaderSentence;
+  article: ReaderArticle;
   onWordClick: (p: PopoverPayload) => void;
 }) {
   const has = useVocab((s) => (token.kind === "word" && token.key ? s.has(token.key) : false));
