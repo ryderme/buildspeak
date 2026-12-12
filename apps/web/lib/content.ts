@@ -1,6 +1,59 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Article, DailyDigest, WordEntry } from "@buildspeak/types";
+import type { Article, DailyDigest, Sentence, TweetMeta, WordEntry } from "@buildspeak/types";
+
+export interface WordLookup {
+  ipa?: string;
+  zh?: string;
+}
+
+export interface ReaderSentence {
+  id: string;
+  text: string;
+}
+
+export interface ReaderParagraph {
+  id: string;
+  speaker?: string;
+  timecode?: string;
+  sentences: ReaderSentence[];
+  zh: string;
+  meta?: Pick<TweetMeta, "likes" | "retweets" | "replies" | "tweetUrl">;
+}
+
+export interface ReaderArticle {
+  id: string;
+  type: Article["type"];
+  sourceName: string;
+  sourceHandle?: string;
+  title: string;
+  url: string;
+  publishedAt: string;
+  digestDate: string;
+  paragraphs: ReaderParagraph[];
+  wordCount: number;
+}
+
+export interface BuilderProfile {
+  sourceName: string;
+  sourceHandle?: string;
+  sourceBio?: string;
+  url: string;
+}
+
+export interface BuilderParagraph {
+  id: string;
+  sentences: ReaderSentence[];
+  zh: string;
+  meta?: TweetMeta;
+}
+
+export interface BuilderDayArticle {
+  id: string;
+  title: string;
+  digestDate: string;
+  paragraphs: BuilderParagraph[];
+}
 
 const CONTENT = resolve(process.cwd(), "content");
 
@@ -77,13 +130,24 @@ export function listBuilderHandles(): string[] {
   return [...set].sort();
 }
 
-/** Load every article for a given X handle, case-insensitive.
- *  Article ids are stored lowercased, so we lowercase the lookup. */
+function slugifyHandle(handle: string): string {
+  return handle
+    .replace(/^@/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/** Load every article for a given X handle, case- and punctuation-insensitive.
+ *  Article ids are stored slugified (e.g. `x-catwu-2026-07-10` for `@_catwu`). */
 export function loadBuilderArticles(handle: string): Article[] {
-  const needle = handle.toLowerCase();
+  const slug = slugifyHandle(handle);
+  if (!slug) return [];
+  const prefix = `x-${slug}-`;
   const out: Article[] = [];
   for (const id of listArticleIds()) {
-    if (!id.startsWith(`x-${needle}-`)) continue;
+    if (!id.startsWith(prefix)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(id.slice(prefix.length))) continue;
     const a = loadArticle(id);
     if (a) out.push(a);
   }
@@ -99,23 +163,95 @@ export function loadWords(): Record<string, WordEntry> {
 }
 
 /** Filter the global word index down to entries actually referenced by an
- *  article. Crucial for keeping per-page payloads small — words.json grows
- *  unbounded as the archive accumulates. */
-export function pickWordsFor(articles: Article[]): Record<string, WordEntry> {
+ *  article, stripping redundant `key` and unused `band` fields for smaller payloads. */
+export function pickWordsFor(articles: Article[]): Record<string, WordLookup> {
   const all = loadWords();
-  const subset: Record<string, WordEntry> = {};
+  const subset: Record<string, WordLookup> = {};
   for (const article of articles) {
     for (const p of article.paragraphs) {
       for (const s of p.sentences) {
         for (const t of s.tokens) {
           if (t.kind !== "word" || !t.key) continue;
           const entry = all[t.key];
-          if (entry && !(t.key in subset)) {
-            subset[t.key] = entry;
-          }
+          if (!entry || t.key in subset) continue;
+          if (!entry.ipa && !entry.zh) continue;
+          subset[t.key] = {
+            ...(entry.ipa ? { ipa: entry.ipa } : {}),
+            ...(entry.zh ? { zh: entry.zh } : {}),
+          };
         }
       }
     }
   }
   return subset;
+}
+
+function stripSentences(sentences: Sentence[]): ReaderSentence[] {
+  return sentences.map((s) => ({ id: s.id, text: s.text }));
+}
+
+/** Project only the fields needed by `ArticleReader`, omitting pre-computed tokens and unused fields. */
+export function toReaderArticle(article: Article): ReaderArticle {
+  return {
+    id: article.id,
+    type: article.type,
+    sourceName: article.sourceName,
+    ...(article.sourceHandle ? { sourceHandle: article.sourceHandle } : {}),
+    title: article.title,
+    url: article.url,
+    publishedAt: article.publishedAt,
+    digestDate: article.digestDate,
+    paragraphs: article.paragraphs.map((p) => ({
+      id: p.id,
+      ...(p.speaker ? { speaker: p.speaker } : {}),
+      ...(p.timecode ? { timecode: p.timecode } : {}),
+      sentences: stripSentences(p.sentences),
+      zh: p.zh,
+      ...(p.meta
+        ? {
+            meta: {
+              likes: p.meta.likes,
+              retweets: p.meta.retweets,
+              replies: p.meta.replies,
+              tweetUrl: p.meta.tweetUrl,
+            },
+          }
+        : {}),
+    })),
+    wordCount: article.wordCount,
+  };
+}
+
+/** Project profile metadata once and strip tokens/unused fields for `BuilderTimeline`. */
+export function toBuilderTimelineData(articles: Article[]): {
+  profile: BuilderProfile;
+  articles: BuilderDayArticle[];
+} {
+  const first = articles[0];
+  if (!first) {
+    return {
+      profile: { sourceName: "", url: "" },
+      articles: [],
+    };
+  }
+  const bioLine = first.sourceBio ? first.sourceBio.split("\n")[0] : undefined;
+  return {
+    profile: {
+      sourceName: first.sourceName,
+      ...(first.sourceHandle ? { sourceHandle: first.sourceHandle } : {}),
+      ...(bioLine ? { sourceBio: bioLine } : {}),
+      url: first.url,
+    },
+    articles: articles.map((a) => ({
+      id: a.id,
+      title: a.title,
+      digestDate: a.digestDate,
+      paragraphs: a.paragraphs.map((p) => ({
+        id: p.id,
+        sentences: stripSentences(p.sentences),
+        zh: p.zh,
+        ...(p.meta ? { meta: p.meta } : {}),
+      })),
+    })),
+  };
 }

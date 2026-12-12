@@ -1,25 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import type { Article, Paragraph, Sentence, Token, WordEntry } from "@buildspeak/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Token } from "@buildspeak/types";
+import type {
+  BuilderDayArticle,
+  BuilderParagraph,
+  BuilderProfile,
+  ReaderSentence,
+  WordLookup,
+} from "@/lib/content";
+import { tokenizeSentence } from "@/lib/tokenize";
 import { useVocab } from "@/lib/vocab-store";
 import { track } from "@/lib/analytics";
 import { WordPopover, type PopoverPayload } from "./word-popover";
 
 export function BuilderTimeline({
+  profile,
   articles,
   words,
 }: {
-  articles: Article[];
-  words: Record<string, WordEntry>;
+  profile: BuilderProfile;
+  articles: BuilderDayArticle[];
+  words: Record<string, WordLookup>;
 }) {
   const [popover, setPopover] = useState<PopoverPayload | null>(null);
   const [playingSentenceId, setPlayingSentenceId] = useState<string | null>(null);
   const [isPlayingAll, setIsPlayingAll] = useState(false);
 
-  const allSentencesRef = useRef<Sentence[]>([]);
-  const playQueueRef = useRef<{ sentences: Sentence[]; index: number } | null>(null);
+  const allSentencesRef = useRef<ReaderSentence[]>([]);
+  const playQueueRef = useRef<{ sentences: ReaderSentence[]; index: number } | null>(null);
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   // Flatten every paragraph's sentences across every day for the global play button.
@@ -62,7 +72,7 @@ export function BuilderTimeline({
   };
 
   const speakSentences = (
-    sentences: Sentence[],
+    sentences: ReaderSentence[],
     startIndex = 0,
     kind: "builder_all" | "tweet" = "tweet",
   ) => {
@@ -117,8 +127,8 @@ export function BuilderTimeline({
   }
 
   const first = articles[0]!;
-  const handle = (first.sourceHandle ?? "").replace(/^@/, "");
-  const initials = computeInitials(first.sourceName);
+  const handle = (profile.sourceHandle ?? "").replace(/^@/, "");
+  const initials = computeInitials(profile.sourceName);
   const color = colorForHandle(handle);
   const totalPosts = articles.reduce((n, a) => n + a.paragraphs.length, 0);
   const todayPosts = first.paragraphs.length;
@@ -130,9 +140,9 @@ export function BuilderTimeline({
           {initials}
         </div>
         <div>
-          <h1 className="builder-profile-name">{first.sourceName}</h1>
+          <h1 className="builder-profile-name">{profile.sourceName}</h1>
           <a
-            href={first.url}
+            href={profile.url}
             target="_blank"
             rel="noreferrer"
             className="builder-profile-handle"
@@ -140,8 +150,8 @@ export function BuilderTimeline({
           >
             @{handle} ↗
           </a>
-          {first.sourceBio && (
-            <p className="builder-profile-bio">{first.sourceBio.split("\n")[0]}</p>
+          {profile.sourceBio && (
+            <p className="builder-profile-bio">{profile.sourceBio}</p>
           )}
           <div className="builder-profile-stats">
             <span>
@@ -184,7 +194,6 @@ export function BuilderTimeline({
         <DaySection
           key={a.id}
           article={a}
-          words={words}
           playingSentenceId={playingSentenceId}
           onWordClick={setPopover}
           onPlayParagraph={(p) => speakSentences(p.sentences, 0, "tweet")}
@@ -204,16 +213,14 @@ export function BuilderTimeline({
 
 function DaySection({
   article,
-  words,
   playingSentenceId,
   onWordClick,
   onPlayParagraph,
 }: {
-  article: Article;
-  words: Record<string, WordEntry>;
+  article: BuilderDayArticle;
   playingSentenceId: string | null;
   onWordClick: (p: PopoverPayload) => void;
-  onPlayParagraph: (p: Paragraph) => void;
+  onPlayParagraph: (p: BuilderParagraph) => void;
 }) {
   return (
     <>
@@ -231,7 +238,6 @@ function DaySection({
             key={p.id}
             paragraph={p}
             article={article}
-            words={words}
             playingSentenceId={playingSentenceId}
             onWordClick={onWordClick}
             onPlay={() => onPlayParagraph(p)}
@@ -245,14 +251,12 @@ function DaySection({
 function ParagraphCard({
   paragraph,
   article,
-  words,
   playingSentenceId,
   onWordClick,
   onPlay,
 }: {
-  paragraph: Paragraph;
-  article: Article;
-  words: Record<string, WordEntry>;
+  paragraph: BuilderParagraph;
+  article: BuilderDayArticle;
   playingSentenceId: string | null;
   onWordClick: (p: PopoverPayload) => void;
   onPlay: () => void;
@@ -281,7 +285,6 @@ function ParagraphCard({
               key={s.id}
               sentence={s}
               article={article}
-              words={words}
               playing={playingSentenceId === s.id}
               onWordClick={onWordClick}
             />
@@ -312,25 +315,23 @@ function ParagraphCard({
 function SentenceMark({
   sentence,
   article,
-  words,
   playing,
   onWordClick,
 }: {
-  sentence: Sentence;
-  article: Article;
-  words: Record<string, WordEntry>;
+  sentence: ReaderSentence;
+  article: BuilderDayArticle;
   playing: boolean;
   onWordClick: (p: PopoverPayload) => void;
 }) {
+  const tokens = useMemo(() => tokenizeSentence(sentence.text), [sentence.text]);
   return (
     <span className="sentence-mark" data-playing={playing ? "true" : "false"}>
-      {sentence.tokens.map((t, i) => (
+      {tokens.map((t, i) => (
         <TokenSpan
           key={i}
           token={t}
           sentence={sentence}
           article={article}
-          words={words}
           onWordClick={onWordClick}
         />
       ))}{" "}
@@ -345,9 +346,8 @@ function TokenSpan({
   onWordClick,
 }: {
   token: Token;
-  sentence: Sentence;
-  article: Article;
-  words: Record<string, WordEntry>;
+  sentence: ReaderSentence;
+  article: BuilderDayArticle;
   onWordClick: (p: PopoverPayload) => void;
 }) {
   const has = useVocab((s) => (token.kind === "word" && token.key ? s.has(token.key) : false));

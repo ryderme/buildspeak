@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { listBuilderHandles, loadBuilderArticles, pickWordsFor } from "@/lib/content";
+import { listBuilderHandles, loadBuilderArticles, pickWordsFor, toBuilderTimelineData } from "@/lib/content";
 import { SiteHeader, SiteFooter } from "@/components/site-header";
 import { BuilderTimeline } from "@/components/reader/builder-timeline";
 
@@ -20,10 +20,11 @@ export default async function BuilderPage({
   if (!articles.length) notFound();
   // Only the words this builder's tweets reference — keeps per-page payload bounded.
   const words = pickWordsFor(articles);
+  const { profile, articles: timelineArticles } = toBuilderTimelineData(articles);
   return (
     <>
       <SiteHeader />
-      <BuilderTimeline articles={articles} words={words} />
+      <BuilderTimeline profile={profile} articles={timelineArticles} words={words} />
       <SiteFooter />
     </>
   );
